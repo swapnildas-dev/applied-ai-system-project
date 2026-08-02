@@ -1,11 +1,21 @@
-# 🎵 Music Recommender Simulation
+# 🎵 VibeFinder 2.0
 
 ## Project Summary
 
-I built a simple content-based music recommender for a catalog of 17 songs. It
-compares each song with a user's preferred genre, mood, and audio features. It
-then scores every song, ranks the scores, and returns the top five with reasons
-for each score.
+VibeFinder 2.0 is an intelligent, content-based music recommendation assistant
+for a catalog of 17 songs. It turns a user's desired genre, mood, and audio
+features into ranked, explained recommendations. The original weighted scoring
+logic is preserved, but it now runs inside a safe multi-step workflow that can
+validate input, ask for missing information, assess its own results, improve a
+repetitive list once, and warn when confidence is limited.
+
+Phase 1 integrates two advanced AI-system features into the main application:
+
+- **Agentic workflow:** separate validation, analysis, generation, evaluation,
+  guardrail, revision, decision, and formatting steps.
+- **Reliability and testing system:** deterministic behavior, confidence and
+  decision states, practical failure handling, logging, and a comprehensive
+  pytest suite.
 
 ---
 
@@ -77,21 +87,64 @@ having larger values. `score_song()` returns the score and a list of reasons.
 `recommend_songs()` scores every song, sorts from highest to lowest, and returns
 the top five. If two scores are equal, the song title breaks the tie.
 
-### Data Flow
+### Agentic Workflow
 
 ```text
 User Preferences
         ↓
-Load Songs CSV
+Validation
         ↓
-Compare Each Song
+Profile Analysis
         ↓
-Calculate Score
+Original Weighted Recommendation Engine
         ↓
-Rank Songs
+Quality and Confidence Evaluation
         ↓
-Return Top Recommendations
+Guardrails
+        ↓
+Decision / At Most One Diversity Revision
+        ↓
+Structured Final Response
 ```
+
+The workflow returns a `WorkflowResult` with a status, recommendations,
+confidence, message, clarification questions, warnings, revision state,
+evaluation metrics, and a decision summary. Its decisions are:
+
+- `success`: return recommendations when confidence and output quality are
+  acceptable.
+- `warning`: return recommendations with low-confidence or guardrail warnings.
+- `clarification_needed`: ask focused questions when a required preference is
+  missing.
+- `invalid_input` or `no_data`: safely stop for malformed input or an unusable
+  catalog.
+
+### Confidence and Self-Evaluation
+
+Confidence is deterministic and bounded from 0 to 1. It combines profile
+completeness (25%), average recommendation strength (35%), score separation
+(15%), category consistency (15%), and genre/mood/artist diversity (10%). The
+workflow also applies a small penalty when the requested genre and mood
+conflict in this catalog or when either label is unsupported. A score of 0.72
+or higher is acceptable when no final output guardrail remains active.
+
+If more than half of a list repeats one genre, mood, or artist, the diversity
+guardrail triggers one deterministic rerank. The revised list is used only when
+its measured diversity improves. There is no open-ended agent loop.
+
+### Guardrails
+
+- Reject non-dictionary profiles, bad field types, non-finite numbers, values
+  outside 0–1, tempos outside 40–220 BPM, and invalid `k` values.
+- Ask for genre, mood, or energy when a required preference is missing; use
+  documented neutral defaults for missing optional numerical preferences.
+- Skip malformed catalog rows and remove duplicate IDs or title/artist pairs.
+- Stop safely when no valid songs remain and clamp `k` to the available unique
+  catalog size.
+- Detect unsupported or conflicting profile signals, low confidence, and
+  excessive genre, mood, or artist repetition.
+- Explain every recommendation and log major steps, warnings, revisions, and
+  final decisions with Python's `logging` module.
 
 ---
 
@@ -99,105 +152,54 @@ Return Top Recommendations
 
 ### Setup
 
-1. Create a virtual environment (optional but recommended):
+From the repository root, create and activate a virtual environment:
 
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate      # Mac or Linux
-   .venv\Scripts\activate         # Windows
-   ```
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
 
-2. Install dependencies
+On Windows, activate it with `.venv\Scripts\activate` instead. Then install the
+project requirements:
 
-   ```bash
-   pip install -r requirements.txt
-   ```
+```bash
+python -m pip install -r requirements.txt
+```
 
-3. Run the app:
+Run the complete workflow demonstration:
 
-   ```bash
-   python -m src.main
-   ```
+```bash
+python -m src.main
+```
 
 ### Running Tests
 
-Run the starter tests with:
+Run the full reliability suite from the repository root:
 
 ```bash
-pytest
+python -m pytest -q
 ```
-
-You can add more tests in `tests/test_recommender.py`.
 
 ---
 
 ## Sample Recommendation Output
 
-This is the first profile from `python -m src.main`:
+`python -m src.main` demonstrates three decision paths. The normal pop profile
+returns a successful, high-confidence list led by the strongest original
+weighted match:
 
 ```text
-Loaded songs: 17
-
-Profile: High-Energy Pop
-Top Recommendations
-
-1. Sunrise City by Neon Echo
-   Score: 0.9730
-   Reasons:
-   - Genre match (+0.3000)
-   - Mood match (+0.2500)
-   - Energy similarity 0.9400 (+0.1128)
-   - Valence similarity 0.9900 (+0.0990)
-   - Danceability similarity 0.9300 (+0.0930)
-   - Acousticness similarity 0.9200 (+0.0736)
-   - Tempo similarity 0.8913 (+0.0446)
-
-2. Gym Hero by Max Pulse
-   Score: 0.7278
-   Reasons:
-   - Genre match (+0.3000)
-   - Mood no match (+0.0000)
-   - Energy similarity 0.9500 (+0.1140)
-   - Valence similarity 0.9200 (+0.0920)
-   - Danceability similarity 0.9800 (+0.0980)
-   - Acousticness similarity 0.9500 (+0.0760)
-   - Tempo similarity 0.9565 (+0.0478)
-
-3. Rooftop Lights by Indigo Parade
-   Score: 0.6554
-   Reasons:
-   - Genre no match (+0.0000)
-   - Mood match (+0.2500)
-   - Energy similarity 0.8800 (+0.1056)
-   - Valence similarity 0.9600 (+0.0960)
-   - Danceability similarity 0.9600 (+0.0960)
-   - Acousticness similarity 0.7500 (+0.0600)
-   - Tempo similarity 0.9565 (+0.0478)
-
-4. Electric Horizon by Nova Circuit
-   Score: 0.4394
-   Reasons:
-   - Genre no match (+0.0000)
-   - Mood no match (+0.0000)
-   - Energy similarity 0.9900 (+0.1188)
-   - Valence similarity 0.9700 (+0.0970)
-   - Danceability similarity 0.9600 (+0.0960)
-   - Acousticness similarity 0.9700 (+0.0776)
-   - Tempo similarity 1.0000 (+0.0500)
-
-5. City Crown by Rhyme District
-   Score: 0.4112
-   Reasons:
-   - Genre no match (+0.0000)
-   - Mood no match (+0.0000)
-   - Energy similarity 0.9600 (+0.1152)
-   - Valence similarity 0.8500 (+0.0850)
-   - Danceability similarity 1.0000 (+0.1000)
-   - Acousticness similarity 0.9800 (+0.0784)
-   - Tempo similarity 0.6522 (+0.0326)
+Profile: Normal High-Confidence Profile
+Status: success
+Confidence: 0.77
+Message: Recommendations are ready.
+Recommendations:
+  1. Sunrise City by Neon Echo (score 0.9730)
 ```
 
-**Screenshot or video** *(optional)*: Not included.
+The incomplete example returns `clarification_needed` and asks for a mood
+without scoring songs. The lofi example activates the repetition guardrail,
+performs exactly one diversity rerank, and reports the remaining warning.
 
 ---
 
