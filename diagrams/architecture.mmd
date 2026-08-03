@@ -1,0 +1,59 @@
+flowchart TD
+    subgraph UserInteraction["User Interaction"]
+        U1["User preference input"]
+        U2["Requested recommendation count k"]
+        U3["User answers clarification"]
+        U4["User reviews final result"]
+    end
+
+    subgraph CoreWorkflow["Core Recommendation Workflow"]
+        V{"Input valid?"}
+        A{"Clarification needed?"}
+        P["Profile completeness and ambiguity analysis"]
+        S["Weighted content-based scoring"]
+        R["Candidate ranking"]
+        F["Structured recommendation response"]
+        E["Safe error response"]
+    end
+
+    subgraph EvaluationGuardrails["Evaluation and Guardrails"]
+        EV["Recommendation evaluation"]
+        C["Confidence calculation"]
+        G{"Guardrails triggered?"}
+        Q{"Confidence acceptable?"}
+        RR["One-time revision / rerank"]
+        W["Warning response"]
+    end
+
+    subgraph Oversight["Human and Testing Oversight"]
+        H["Human clarification"]
+        T["Pytest reliability suite"]
+        L["Logging / observability"]
+    end
+
+    U1 --> V
+    U2 --> V
+    V -->|No| E
+    V -->|Yes| A
+    A -->|Yes| H
+    H -->|Revised input| U3 --> V
+    A -->|No| P
+    P --> S
+    S --> R
+    R --> EV
+    EV --> C
+    C --> Q
+    Q -->|No| W --> U4
+    Q -->|Yes| G
+    G -->|No| F --> U4
+    G -->|Yes| RR
+    RR -->|Re-evaluate once| EV
+    RR -->|No further revision| F
+
+    T -.-> V
+    T -.-> EV
+    T -.-> G
+    L -.-> V
+    L -.-> EV
+    L -.-> G
+    L -.-> F

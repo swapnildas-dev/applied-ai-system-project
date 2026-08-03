@@ -148,6 +148,72 @@ its measured diversity improves. There is no open-ended agent loop.
 
 ---
 
+## System Architecture
+
+The architecture for this project is captured in [diagrams/architecture.mmd](diagrams/architecture.mmd). It mirrors the current implementation in [src/workflow.py](src/workflow.py), [src/recommender.py](src/recommender.py), and [src/main.py](src/main.py): user preferences and the requested recommendation count enter the workflow, validation rejects malformed input, profile analysis checks completeness and catalog support, the weighted content-based recommender scores songs, evaluation computes confidence, guardrails catch duplicates or repetitive output, and a single revision pass can rerank once when diversity improves. The diagram also shows the human-in-the-loop clarification path and the separate pytest suite used as a reliability check.
+
+```mermaid
+flowchart TD
+    subgraph UserInteraction["User Interaction"]
+        U1["User preference input"]
+        U2["Requested recommendation count k"]
+        U3["User answers clarification"]
+        U4["User reviews final result"]
+    end
+
+    subgraph CoreWorkflow["Core Recommendation Workflow"]
+        V{"Input valid?"}
+        A{"Clarification needed?"}
+        P["Profile completeness and ambiguity analysis"]
+        S["Weighted content-based scoring"]
+        R["Candidate ranking"]
+        F["Structured recommendation response"]
+        E["Safe error response"]
+    end
+
+    subgraph EvaluationGuardrails["Evaluation and Guardrails"]
+        EV["Recommendation evaluation"]
+        C["Confidence calculation"]
+        G{"Guardrails triggered?"}
+        Q{"Confidence acceptable?"}
+        RR["One-time revision / rerank"]
+        W["Warning response"]
+    end
+
+    subgraph Oversight["Human and Testing Oversight"]
+        H["Human clarification"]
+        T["Pytest reliability suite"]
+        L["Logging / observability"]
+    end
+
+    U1 --> V
+    U2 --> V
+    V -->|No| E
+    V -->|Yes| A
+    A -->|Yes| H
+    H -->|Revised input| U3 --> V
+    A -->|No| P
+    P --> S
+    S --> R
+    R --> EV
+    EV --> C
+    C --> Q
+    Q -->|No| W --> U4
+    Q -->|Yes| G
+    G -->|No| F --> U4
+    G -->|Yes| RR
+    RR -->|Re-evaluate once| EV
+    RR -->|No further revision| F
+
+    T -.-> V
+    T -.-> EV
+    T -.-> G
+    L -.-> V
+    L -.-> EV
+    L -.-> G
+    L -.-> F
+```
+
 ## Getting Started
 
 ### Setup
