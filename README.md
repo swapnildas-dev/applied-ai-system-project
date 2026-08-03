@@ -1,31 +1,165 @@
-# 🎵 VibeFinder 2.0
+# VibeFinder 2.0
 
-## Project Summary
+## Overview
 
-VibeFinder 2.0 is an intelligent, content-based music recommendation assistant
-for a catalog of 17 songs. It turns a user's desired genre, mood, and audio
-features into ranked, explained recommendations. The original weighted scoring
-logic is preserved, but it now runs inside a safe multi-step workflow that can
-validate input, ask for missing information, assess its own results, improve a
-repetitive list once, and warn when confidence is limited.
+VibeFinder 2.0 is a deterministic, content-based music recommendation assistant for a small educational catalog. It accepts a music preference profile, validates and analyzes that profile, ranks songs with a weighted scoring method, evaluates result quality, calculates confidence, applies guardrails, may ask for clarification, and may perform one controlled revision before returning structured recommendations with explanations. It is designed for learning, experimentation, and portfolio demonstration rather than as a production recommendation platform.
 
-Phase 1 integrates two advanced AI-system features into the main application:
+## Original Project
 
-- **Agentic workflow:** separate validation, analysis, generation, evaluation,
-  guardrail, revision, decision, and formatting steps.
-- **Reliability and testing system:** deterministic behavior, confidence and
-  decision states, practical failure handling, logging, and a comprehensive
-  pytest suite.
+This project extends the earlier Music Recommender Simulation. The original version used a small song catalog, accepted genre, mood, and numeric music-feature preferences, calculated weighted content-based scores, ranked songs, and returned top recommendations with reasons. VibeFinder 2.0 builds on that foundation by adding workflow orchestration, validation, confidence scoring, guardrails, one-time revision behavior, logging, and a reliability-focused test suite.
 
----
+## Why This Project Matters
 
-## How The System Works
+The project shows how a simple recommender can become more useful when it can recognize when it should stop, ask for more information, or warn the user about weak results. That makes the system more transparent and more reliable than a bare ranking script, especially for a student project where reproducibility and explainability matter.
 
-Each `Song` uses genre, mood, energy, valence, danceability, acousticness, and
-`tempo_bpm`. The user profile stores target values for the same features:
+## Features
+
+- Accepts a structured user profile with genre, mood, and target audio features
+- Validates malformed or out-of-range input before scoring
+- Analyzes profile completeness and catalog support
+- Preserves the original weighted content-based scorer
+- Evaluates result quality and computes a deterministic confidence score
+- Applies guardrails for duplicates, repetition, and low-confidence output
+- Supports one controlled revision pass to improve diversity
+- Returns structured recommendations with explanations and warnings
+
+## How the System Works
+
+The workflow is intentionally simple and transparent:
+
+1. User preferences and a requested recommendation count enter the workflow.
+2. Input validation checks whether the profile is well formed.
+3. Profile analysis checks completeness, catalog support, and conflicting signals.
+4. The weighted content-based recommender scores all candidate songs.
+5. The workflow evaluates recommendation quality and confidence.
+6. Guardrails detect weak or repetitive output.
+7. If needed, the workflow performs one deterministic rerank to improve diversity.
+8. The final result is returned as a structured response with explanations and warnings.
+
+The real data flow is documented in [diagrams/architecture.mmd](diagrams/architecture.mmd). The main decision branches are:
+
+- Invalid input returns a safe error response.
+- Missing or ambiguous input leads to clarification questions.
+- Low-confidence or repetitive output returns warnings and may trigger one revision.
+- Successful results return ranked recommendations with explanations.
+
+## System Architecture
+
+The architecture is a small workflow pipeline rather than a production AI service. User preferences and the requested count move through validation, profile analysis, scoring, evaluation, guardrails, and final decision logic. A human-in-the-loop path appears when a profile is incomplete and the user must answer clarification questions. A separate pytest path validates workflow behavior without running during each normal request. Logging records major workflow decisions for observability.
+
+```mermaid
+flowchart TD
+    U1["User preferences"] --> V{"Input valid?"}
+    U2["Requested k"] --> V
+    V -->|No| E["Safe error response"]
+    V -->|Yes| A{"Clarification needed?"}
+    A -->|Yes| H["Human clarification"] --> U3["Revised input"] --> V
+    A -->|No| P["Profile analysis"] --> S["Weighted scoring"] --> R["Candidate ranking"] --> EV["Evaluation"] --> C["Confidence"] --> Q{"Confidence acceptable?"}
+    Q -->|No| W["Warning response"]
+    Q -->|Yes| G{"Guardrails triggered?"}
+    G -->|No| F["Structured result"]
+    G -->|Yes| RR["One-time revision"] --> EV
+    T["Pytest reliability suite"] -.-> V
+    T -.-> EV
+    T -.-> G
+    L["Logging"] -.-> V
+    L -.-> EV
+    L -.-> F
+```
+
+## Setup and Installation
+
+From the repository root, create and activate a virtual environment and install the project requirements:
+
+```bash
+git clone <repository-url>
+cd ai110-applied-ai-system-project
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+On Windows, the activation command is:
+
+```bash
+.venv\Scripts\activate
+```
+
+## Running the Application
+
+Run the built-in demonstration workflow:
+
+```bash
+python -m src.main
+```
+
+This command loads the catalog, runs three representative profiles, and shows the different workflow outcomes: a successful high-confidence result, a clarification request for incomplete input, and a warning path with one diversity-based revision.
+
+## Running Tests
+
+Run the full reliability suite:
+
+```bash
+python -m pytest -q
+```
+
+## Sample Interactions
+
+### 1. Complete profile returns a successful recommendation set
+
+Input profile:
 
 ```python
-user_profile = {
+{
+    "favorite_genre": "pop",
+    "favorite_mood": "happy",
+    "target_energy": 0.88,
+    "target_valence": 0.85,
+    "target_danceability": 0.86,
+    "target_acousticness": 0.10,
+    "target_tempo": 128,
+}
+```
+
+Requested k: 5
+
+Observed result:
+
+```text
+Status: success
+Confidence: 0.77
+Message: Recommendations are ready.
+Top recommendation: Sunrise City by Neon Echo
+```
+
+### 2. Incomplete input triggers clarification
+
+Input profile:
+
+```python
+{
+    "favorite_genre": "ambient",
+    "target_energy": 0.30,
+}
+```
+
+Requested k: 5
+
+Observed result:
+
+```text
+Status: clarification_needed
+Confidence: 0.00
+Clarification questions:
+- What mood should the recommendations have?
+```
+
+### 3. A repetitive profile triggers one diversity revision
+
+Input profile:
+
+```python
+{
     "favorite_genre": "lofi",
     "favorite_mood": "chill",
     "target_energy": 0.40,
@@ -36,282 +170,52 @@ user_profile = {
 }
 ```
 
-This profile is fairly specific because it asks for one genre and one mood.
-The numerical targets help separate songs within that style, but the profile
-does not handle someone who likes several genres at once. A future version
-could accept multiple genres, ranges, or unknown preferences.
+Requested k: 5
 
-### Algorithm Recipe
-
-| Feature | Weight | Comparison |
-| --- | ---: | --- |
-| Genre | 30% | Exact match |
-| Mood | 25% | Exact match |
-| Energy | 12% | Closeness to the target |
-| Valence | 10% | Closeness to the target |
-| Danceability | 10% | Closeness to the target |
-| Acousticness | 8% | Closeness to the target |
-| Tempo | 5% | Closeness to the target BPM |
-
-Genre has the highest weight because it is the broadest signal of style. Mood
-is second because it captures the vibe the user asked for. The numerical
-features fine-tune the result without taking over the whole score.
-
-For energy, valence, danceability, and acousticness, I use:
+Observed result:
 
 ```text
-similarity = 1 - abs(user_target - song_value)
+Status: warning
+Confidence: 0.80
+Warnings:
+- Recommendations were reranked once to improve diversity.
+- Recommendations are overly repetitive by mood.
+Revision performed: True
 ```
 
-Tempo uses the same idea, but the difference is divided by the 92 BPM range in
-the catalog:
+## Design Decisions and Trade-Offs
 
-```text
-tempo_similarity = max(0, 1 - abs(target_tempo - song_tempo) / 92)
-```
+The design favors clarity and reproducibility over flexibility. I kept the original weighted content-based scorer so the system remains understandable and deterministic. Instead of relying on an external LLM or API, the workflow uses explicit validation, scoring, and guardrails that can be tested directly. The recommendation logic is separated from the orchestration logic so the workflow can be reasoned about more easily.
 
-The final score is:
+The trade-offs are deliberate. Deterministic behavior improves testability but limits adaptability. Exact genre and mood matching are simple but rigid. The small catalog makes the results reproducible and easy to inspect, but it also reduces variety. Hand-tuned thresholds are straightforward, yet they are not learned from user feedback. The one-time revision pass is intentionally bounded so the system does not enter an open-ended loop.
 
-```text
-score = 0.30 * genre_match
-      + 0.25 * mood_match
-      + 0.12 * energy_similarity
-      + 0.10 * valence_similarity
-      + 0.10 * danceability_similarity
-      + 0.08 * acousticness_similarity
-      + 0.05 * tempo_similarity
-```
+## Testing Summary
 
-This rewards songs for being close to the user's targets, not for simply
-having larger values. `score_song()` returns the score and a list of reasons.
-`recommend_songs()` scores every song, sorts from highest to lowest, and returns
-the top five. If two scores are equal, the song title breaks the tie.
-
-### Agentic Workflow
-
-```text
-User Preferences
-        ↓
-Validation
-        ↓
-Profile Analysis
-        ↓
-Original Weighted Recommendation Engine
-        ↓
-Quality and Confidence Evaluation
-        ↓
-Guardrails
-        ↓
-Decision / At Most One Diversity Revision
-        ↓
-Structured Final Response
-```
-
-The workflow returns a `WorkflowResult` with a status, recommendations,
-confidence, message, clarification questions, warnings, revision state,
-evaluation metrics, and a decision summary. Its decisions are:
-
-- `success`: return recommendations when confidence and output quality are
-  acceptable.
-- `warning`: return recommendations with low-confidence or guardrail warnings.
-- `clarification_needed`: ask focused questions when a required preference is
-  missing.
-- `invalid_input` or `no_data`: safely stop for malformed input or an unusable
-  catalog.
-
-### Confidence and Self-Evaluation
-
-Confidence is deterministic and bounded from 0 to 1. It combines profile
-completeness (25%), average recommendation strength (35%), score separation
-(15%), category consistency (15%), and genre/mood/artist diversity (10%). The
-workflow also applies a small penalty when the requested genre and mood
-conflict in this catalog or when either label is unsupported. A score of 0.72
-or higher is acceptable when no final output guardrail remains active.
-
-If more than half of a list repeats one genre, mood, or artist, the diversity
-guardrail triggers one deterministic rerank. The revised list is used only when
-its measured diversity improves. There is no open-ended agent loop.
-
-### Guardrails
-
-- Reject non-dictionary profiles, bad field types, non-finite numbers, values
-  outside 0–1, tempos outside 40–220 BPM, and invalid `k` values.
-- Ask for genre, mood, or energy when a required preference is missing; use
-  documented neutral defaults for missing optional numerical preferences.
-- Skip malformed catalog rows and remove duplicate IDs or title/artist pairs.
-- Stop safely when no valid songs remain and clamp `k` to the available unique
-  catalog size.
-- Detect unsupported or conflicting profile signals, low confidence, and
-  excessive genre, mood, or artist repetition.
-- Explain every recommendation and log major steps, warnings, revisions, and
-  final decisions with Python's `logging` module.
-
----
-
-## System Architecture
-
-The architecture for this project is captured in [diagrams/architecture.mmd](diagrams/architecture.mmd). It mirrors the current implementation in [src/workflow.py](src/workflow.py), [src/recommender.py](src/recommender.py), and [src/main.py](src/main.py): user preferences and the requested recommendation count enter the workflow, validation rejects malformed input, profile analysis checks completeness and catalog support, the weighted content-based recommender scores songs, evaluation computes confidence, guardrails catch duplicates or repetitive output, and a single revision pass can rerank once when diversity improves. The diagram also shows the human-in-the-loop clarification path and the separate pytest suite used as a reliability check.
-
-```mermaid
-flowchart TD
-    subgraph UserInteraction["User Interaction"]
-        U1["User preference input"]
-        U2["Requested recommendation count k"]
-        U3["User answers clarification"]
-        U4["User reviews final result"]
-    end
-
-    subgraph CoreWorkflow["Core Recommendation Workflow"]
-        V{"Input valid?"}
-        A{"Clarification needed?"}
-        P["Profile completeness and ambiguity analysis"]
-        S["Weighted content-based scoring"]
-        R["Candidate ranking"]
-        F["Structured recommendation response"]
-        E["Safe error response"]
-    end
-
-    subgraph EvaluationGuardrails["Evaluation and Guardrails"]
-        EV["Recommendation evaluation"]
-        C["Confidence calculation"]
-        G{"Guardrails triggered?"}
-        Q{"Confidence acceptable?"}
-        RR["One-time revision / rerank"]
-        W["Warning response"]
-    end
-
-    subgraph Oversight["Human and Testing Oversight"]
-        H["Human clarification"]
-        T["Pytest reliability suite"]
-        L["Logging / observability"]
-    end
-
-    U1 --> V
-    U2 --> V
-    V -->|No| E
-    V -->|Yes| A
-    A -->|Yes| H
-    H -->|Revised input| U3 --> V
-    A -->|No| P
-    P --> S
-    S --> R
-    R --> EV
-    EV --> C
-    C --> Q
-    Q -->|No| W --> U4
-    Q -->|Yes| G
-    G -->|No| F --> U4
-    G -->|Yes| RR
-    RR -->|Re-evaluate once| EV
-    RR -->|No further revision| F
-
-    T -.-> V
-    T -.-> EV
-    T -.-> G
-    L -.-> V
-    L -.-> EV
-    L -.-> G
-    L -.-> F
-```
-
-## Getting Started
-
-### Setup
-
-From the repository root, create and activate a virtual environment:
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-On Windows, activate it with `.venv\Scripts\activate` instead. Then install the
-project requirements:
-
-```bash
-python -m pip install -r requirements.txt
-```
-
-Run the complete workflow demonstration:
-
-```bash
-python -m src.main
-```
-
-### Running Tests
-
-Run the full reliability suite from the repository root:
+The current test suite exercises the core workflow and recommender paths. It checks valid profiles, malformed input, incomplete profiles, clarification behavior, numeric validation, invalid k values, empty catalogs, duplicate prevention, ranking order, confidence bounds, warning behavior, diversity guardrails, one-time revision, deterministic output, and preservation of the original scoring logic. I verified the project by running:
 
 ```bash
 python -m pytest -q
 ```
 
----
+The current run completed with 22 passing tests.
 
-## Sample Recommendation Output
+## Responsible AI and Limitations
 
-`python -m src.main` demonstrates three decision paths. The normal pop profile
-returns a successful, high-confidence list led by the strongest original
-weighted match:
-
-```text
-Profile: Normal High-Confidence Profile
-Status: success
-Confidence: 0.77
-Message: Recommendations are ready.
-Recommendations:
-  1. Sunrise City by Neon Echo (score 0.9730)
-```
-
-The incomplete example returns `clarification_needed` and asks for a mood
-without scoring songs. The lofi example activates the repetition guardrail,
-performs exactly one diversity rerank, and reports the remaining warning.
-
----
-
-## Experiments You Tried
-
-I tested High-Energy Pop, Chill Lofi, Deep Rock, and one conflicting
-High-Energy Classical profile. The first three had clear top matches. The edge
-case was useful because the only classical song ranked third; its genre matched,
-but its calm audio features were far from the high-energy targets.
-
-For one controlled experiment, I lowered genre from 0.30 to 0.15 and raised
-energy from 0.12 to 0.27. Energy-close songs moved up: Rooftop Lights passed Gym
-Hero for High-Energy Pop, Spacewalk Thoughts passed Focus Flow for Chill Lofi,
-and Electric Horizon passed Night Drive Loop for Deep Rock. Golden Strings also
-dropped out of the edge-case top five. The results were different, but I did not
-think they were clearly better because the requested genre mattered less. I
-restored the original weights after the experiment.
-
----
-
-## Limitations and Risks
-
-- The catalog has only 17 songs, so the recommendations have limited variety.
-- The system only understands the provided labels and audio measurements; it
-  does not understand lyrics, language, instruments, or listening context.
-- Exact genre and mood matches may oversimplify songs that fit several styles.
-- Hand-selected weights reflect my assumptions and may not match every user's
-  idea of similarity.
-- Giving genre 30% of the score may hide good songs from related genres.
-- The recommender does not learn from listening history, skips, ratings, or
-  changing preferences.
-- New users may not know their exact preferences, which creates a cold-start
-  problem.
-- Repeatedly favoring the same genres and moods could create a filter bubble and
-  make less common music harder to discover.
-
----
+This project is an educational recommender system, not a production music service. The catalog is small and synthetic, the system has no real-time music API, no listening-history data, and no collaborative filtering. It does not learn from user feedback, it uses hand-tuned thresholds, and it only understands the labels and numeric features provided in the catalog. For that reason, the recommendations should be treated as transparent and explainable examples rather than as trustworthy predictions about real user taste.
 
 ## Reflection
 
-I learned how song data and user preferences can be turned into scores and then
-into a ranked list. I was surprised that a small weighted formula could still
-produce recommendations that felt personal when several features lined up.
+This project taught me that building an AI system is about more than producing an output. It also requires validation, confidence, guardrails, and clear logic for when the system should ask for help or stop. I learned that a useful system is often the one that knows when not to act too confidently.
 
-I used Codex heavily because I was short on time, but I still had to check the
-work. I ran the program, read the recommendation reasons, reviewed the file
-changes, confirmed the original weights were restored, and ran the tests. That
-made it clear that AI can help me move faster, but I should not treat its output
-as automatically correct. More detail is in the [Model Card](model_card.md).
+The final version is stronger than the original recommender because it is easier to inspect, easier to test, and more honest about uncertainty. That made the workflow more useful as a learning example and a better fit for a portfolio project.
+
+## Project Structure
+
+- [src/recommender.py](src/recommender.py): weighted scoring logic and song loading
+- [src/workflow.py](src/workflow.py): validation, analysis, evaluation, guardrails, and workflow decisions
+- [src/main.py](src/main.py): runnable demonstration of the workflow
+- [tests/](tests/): reliability tests for the recommender and workflow
+- [data/](data/): the song catalog used by the system
+- [diagrams/architecture.mmd](diagrams/architecture.mmd): Mermaid architecture diagram
+- [model_card.md](model_card.md): project context and limitations
+- [ai_interactions.md](ai_interactions.md): notes on AI-assisted work
