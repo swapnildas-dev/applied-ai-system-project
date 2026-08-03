@@ -19,9 +19,11 @@ flowchart TD
     subgraph EvaluationGuardrails["Evaluation and Guardrails"]
         EV["Recommendation evaluation"]
         C["Confidence calculation"]
-        G{"Guardrails triggered?"}
-        Q{"Confidence acceptable?"}
-        RR["One-time revision / rerank"]
+        G{"Repetition guardrail triggered?"}
+        Q{"Confidence >= 0.72 and no warnings?"}
+        RR["One-time diversity rerank"]
+        REV["Re-evaluation"]
+        FGC["Final guardrail check"]
         W["Warning response"]
     end
 
@@ -42,13 +44,12 @@ flowchart TD
     S --> R
     R --> EV
     EV --> C
-    C --> Q
+    C --> G
+    G -->|No| FGC
+    G -->|Yes| RR --> REV --> FGC
+    FGC --> Q
     Q -->|No| W --> U4
-    Q -->|Yes| G
-    G -->|No| F --> U4
-    G -->|Yes| RR
-    RR -->|Re-evaluate once| EV
-    RR -->|No further revision| F
+    Q -->|Yes| F --> U4
 
     T -.-> V
     T -.-> EV

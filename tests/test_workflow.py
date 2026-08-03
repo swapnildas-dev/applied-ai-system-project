@@ -92,6 +92,19 @@ def test_song_dataclasses_remain_compatible(complete_profile):
     assert result.recommendations[0]["title"] == "Sunrise City"
 
 
+def test_malformed_catalog_rows_are_skipped(catalog, complete_profile):
+    malformed = dict(catalog[0])
+    malformed.pop("title")
+
+    result = run_recommendation_workflow(
+        complete_profile, [malformed, catalog[1]], k=2
+    )
+
+    assert len(result.recommendations) == 1
+    assert result.recommendations[0]["title"] == "Midnight Coding"
+    assert any("missing fields: title" in warning for warning in result.warnings)
+
+
 def test_missing_optional_preferences_use_defaults_with_lower_confidence(catalog):
     profile = {
         "favorite_genre": "pop",
@@ -105,6 +118,16 @@ def test_missing_optional_preferences_use_defaults_with_lower_confidence(catalog
     assert result.recommendations
     assert result.evaluation["profile_completeness"] == pytest.approx(3 / 7, 0.001)
     assert any("neutral defaults" in warning for warning in result.warnings)
+
+
+@pytest.mark.parametrize("bad_k", [0, -1, 1.5, True])
+def test_invalid_k_values_are_rejected(catalog, complete_profile, bad_k):
+    result = run_recommendation_workflow(complete_profile, catalog, k=bad_k)
+
+    assert result.status == "invalid_input"
+    assert result.recommendations == []
+    assert result.confidence == 0.0
+    assert result.message == "k must be a positive integer."
 
 
 def test_k_larger_than_catalog_is_clamped(catalog, complete_profile):

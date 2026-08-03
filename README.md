@@ -43,6 +43,32 @@ The real data flow is documented in [diagrams/architecture.mmd](diagrams/archite
 - Low-confidence or repetitive output returns warnings and may trigger one revision.
 - Successful results return ranked recommendations with explanations.
 
+### Confidence Score
+
+The confidence score is a repeatable quality check, not a probability that the
+user will like the songs. It stays between 0 and 1 and combines five parts:
+
+- 25% profile completeness
+- 35% average score of the returned songs
+- 15% separation between the highest and lowest returned scores
+- 15% consistency with the requested genre and mood
+- 10% diversity across genre, mood, and artist
+
+The workflow subtracts 0.08 for conflicting genre and mood preferences, an
+unsupported genre, or an unsupported mood. A result needs at least 0.72
+confidence and no remaining guardrail warnings to receive `success` status.
+Lower confidence does not block all recommendations, but it changes the status
+to `warning` and tells the user to review the result.
+
+### Logging and Error Handling
+
+The workflow records major decisions through Python's `logging` module and in
+the returned `decision_summary`. Invalid profiles and invalid `k` values return
+`invalid_input` instead of raising an unhandled error. Missing required fields
+produce clarification questions. Bad catalog rows and duplicate songs are
+skipped with warnings, requests larger than the catalog are clamped, and an
+empty valid catalog returns `no_data`.
+
 ## System Architecture
 
 The architecture is a small workflow pipeline rather than a production AI service. User preferences and the requested count move through validation, profile analysis, scoring, evaluation, guardrails, and final decision logic. A human-in-the-loop path appears when a profile is incomplete and the user must answer clarification questions. A separate pytest path validates workflow behavior without running during each normal request. Logging records major workflow decisions for observability.
@@ -54,11 +80,13 @@ flowchart TD
     V -->|No| E["Safe error response"]
     V -->|Yes| A{"Clarification needed?"}
     A -->|Yes| H["Human clarification"] --> U3["Revised input"] --> V
-    A -->|No| P["Profile analysis"] --> S["Weighted scoring"] --> R["Candidate ranking"] --> EV["Evaluation"] --> C["Confidence"] --> Q{"Confidence acceptable?"}
+    A -->|No| P["Profile analysis"] --> S["Weighted scoring"] --> R["Candidate ranking"] --> EV["Initial evaluation and confidence"]
+    EV --> G{"Repetition guardrail triggered?"}
+    G -->|Yes| RR["One-time diversity rerank"] --> REV["Re-evaluation"] --> FG["Final guardrail check"]
+    G -->|No| FG
+    FG --> Q{"Confidence >= 0.72 and no warnings?"}
     Q -->|No| W["Warning response"]
-    Q -->|Yes| G{"Guardrails triggered?"}
-    G -->|No| F["Structured result"]
-    G -->|Yes| RR["One-time revision"] --> EV
+    Q -->|Yes| F["Success response"]
     T["Pytest reliability suite"] -.-> V
     T -.-> EV
     T -.-> G
@@ -191,13 +219,38 @@ The trade-offs are deliberate. Deterministic behavior improves testability but l
 
 ## Testing Summary
 
-The current test suite exercises the core workflow and recommender paths. It checks valid profiles, malformed input, incomplete profiles, clarification behavior, numeric validation, invalid k values, empty catalogs, duplicate prevention, ranking order, confidence bounds, warning behavior, diversity guardrails, one-time revision, deterministic output, and preservation of the original scoring logic. I verified the project by running:
+The current test suite exercises the core workflow and recommender paths. It
+checks valid profiles, malformed input, incomplete profiles, clarification
+behavior, numeric validation, invalid `k` values, empty catalogs, duplicate
+prevention, ranking order, confidence bounds, warning behavior, diversity
+guardrails, one-time revision, deterministic output, logging, and preservation
+of the original scoring logic. I verified the project by running:
 
 ```bash
 python -m pytest -q
 ```
 
-The current run completed with 22 passing tests.
+The current run completed with 27 passing tests. The main reliability additions
+are safe input validation, neutral defaults for optional fields, catalog
+cleanup, confidence scoring, warnings, duplicate removal, bounded reranking,
+and decision logging. The tests confirm the expected branches, but they do not
+prove that real listeners would agree with the recommendations or confidence
+score.
+
+## Human Evaluation
+
+I also checked realistic cases by running the workflow directly. These are
+manual quality checks, so they support the automated tests rather than replace
+them.
+
+| Test input | Evaluation criteria | Result | Brief explanation |
+| --- | --- | --- | --- |
+| Complete pop/happy profile, `k=5` | Return five explained recommendations with acceptable confidence | Pass | Status was `success`, confidence was 0.7711, and Sunrise City ranked first. |
+| Incomplete ambient profile with no mood | Ask for the missing required preference before scoring | Pass | Status was `clarification_needed`, confidence was 0, and the workflow asked for mood. |
+| Conflicting classical/intense high-energy profile | Identify the unsupported combination and lower confidence | Pass | Status was `warning`, confidence was 0.6119, and the result explained that genre and mood exist separately but not together. |
+| Invalid profile with `target_energy=1.5` | Reject the out-of-range value without crashing | Pass | Status was `invalid_input`, no songs were returned, and the energy range error was shown. |
+| Catalog containing a duplicate Sunrise City | Remove the duplicate and warn the user | Pass | One copy was skipped, two unique songs were returned, and the duplicate warning was preserved. |
+| Complete profile requesting `k=100` | Clamp the request to the available unique catalog | Pass | The workflow returned 17 songs and warned that only 17 were available. |
 
 ## Responsible AI and Limitations
 
